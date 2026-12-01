@@ -227,12 +227,12 @@ def series_Mz_1FA_SPPRESS(
         if isinstance(t_a, (float, int)):
             t_a = [t_a]*len(corrupted_shots)
         t_a_iter = iter(t_a)
-        current_t_a = next(t_a_iter)
+        current_t_a = next(t_a_iter, None)  # None when there is no corrupted shot (never used then)
     if alpha_b is not None:
         if isinstance(alpha_b, (float, int)):
             alpha_b = [alpha_b]*len(corrupted_shots)
         alpha_b_iter = iter(alpha_b)
-        current_alpha_b = next(alpha_b_iter)
+        current_alpha_b = next(alpha_b_iter, None)
     
     Mz = 1 # M0
     
