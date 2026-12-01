@@ -13,7 +13,7 @@ READOUT_MODES = {
     "shot": "First readout of each shot",
     "first": "First readout only",
 }
-VIEWS = ["kx-ky", "kx-kz", "ky-kz", "3D"]
+VIEWS = ["3D", "kx-ky", "kx-kz", "ky-kz"]
 AXES = {"kx": 0, "ky": 1, "kz": 2}
 MAX_RUN = 500  # readouts fetched per stream call
 

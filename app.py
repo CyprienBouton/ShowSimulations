@@ -4,8 +4,9 @@ Usage (from WSL, in the ShowSimulations conda env)::
 
     python app.py [FOLDER_OR_FILE] [--port 8050]
 
-then open http://localhost:8050 in a browser. Files are read directly from disk
-(no browser upload), Windows paths such as ``C:\\Users\\...`` are accepted.
+then open http://localhost:8050 in a browser and click "Browse…" to pick a file with
+the system file explorer. Files are read directly from disk (no browser upload);
+Windows paths such as ``C:\\Users\\...`` are accepted.
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ from showsim.loaders import (  # noqa: E402
     list_sequence_files,
     normalize_path,
 )
+from showsim.filedialog import ask_open_file  # noqa: E402
 from showsim.stream import PulseqStream, TrajectoryStream  # noqa: E402
 
 _stream_cache = _LRU(2)
@@ -153,7 +155,7 @@ def build_app(start_path: str) -> Dash:
     ])
 
     anim_controls = html.Div(id="anim-controls", style=HIDE, children=[
-        labelled("View", dcc.Dropdown(animation.VIEWS, "kx-ky", id="anim-view-select", clearable=False)),
+        labelled("View", dcc.Dropdown(animation.VIEWS, "3D", id="anim-view-select", clearable=False)),
         labelled("Readouts", dcc.RadioItems(
             [{"label": " " + v, "value": k} for k, v in animation.READOUT_MODES.items()], "all",
             id="anim-readouts", style={"fontSize": "13px"})),
@@ -189,16 +191,20 @@ def build_app(start_path: str) -> Dash:
         dcc.Store(id="current-file"),
         html.H2("ShowSimulations", style={"margin": "0 0 8px 0"}),
         html.Div(style=CARD, children=[
-            html.Div(style=ROW, children=[
+            html.Div(style={**ROW, "alignItems": "center"}, children=[
+                html.Button("📂 Browse…", id="browse-btn", n_clicks=0,
+                            title="Open a .seq / .pkl file with the file explorer",
+                            style={"fontSize": "15px", "padding": "6px 14px", "fontWeight": 600}),
                 html.Div(style={"flex": "1 1 420px"}, children=[
-                    html.Label("Folder or file (Linux or Windows path)", style=LABEL),
-                    dcc.Input(id="folder", value=start_path, debounce=True, style={"width": "100%"}),
+                    dcc.Input(id="folder", value=start_path or "", debounce=True,
+                              placeholder="…or paste a file / folder path (C:\\… or /mnt/c/…) and press Enter",
+                              style={"width": "100%"}),
                 ]),
-                html.Button("Scan", id="scan-btn", n_clicks=0),
+                html.Button("Scan", id="scan-btn", n_clicks=0, title="List the .seq / .pkl files of this folder"),
             ]),
             html.Div(style={**ROW, "marginTop": "6px"}, children=[
                 html.Div(style={"flex": "1 1 420px"}, children=[
-                    dcc.Dropdown(id="file-select", placeholder="Choose a .seq / .pkl file", optionHeight=30),
+                    dcc.Dropdown(id="file-select", placeholder="Files in this folder", optionHeight=30),
                 ]),
                 html.Button("Load", id="load-btn", n_clicks=0),
             ]),
@@ -236,14 +242,36 @@ def build_app(start_path: str) -> Dash:
     )
     @safe(lambda msg: ([], None, error_box(msg)))
     def scan(_, folder):
-        folder_n = normalize_path(folder or ".")
+        if not folder:
+            return [], None, "Click 📂 Browse… to open a .seq or .pkl file."
+        folder_n = normalize_path(folder)
         if not os.path.exists(folder_n):
             return [], None, error_box(f"Path does not exist: {folder_n}")
-        files = list_sequence_files(folder_n)
-        base = folder_n if os.path.isdir(folder_n) else os.path.dirname(folder_n)
+        if os.path.isfile(folder_n):
+            # a file was chosen: offer the other sequences of the same folder, select this one
+            base = os.path.dirname(folder_n)
+            files = sorted(os.path.join(base, f) for f in os.listdir(base)
+                           if f.lower().endswith((".seq", ".pkl")))
+            value = folder_n
+        else:
+            base = folder_n
+            files = list_sequence_files(folder_n)
+            value = None
         options = [{"label": os.path.relpath(f, base), "value": f} for f in files]
-        value = files[0] if os.path.isfile(folder_n) else None
-        return options, value, f"{len(files)} .seq/.pkl file(s) found in {base}"
+        return options, value, f"{len(files)} .seq/.pkl file(s) in {base}"
+
+    @app.callback(
+        Output("folder", "value"), Output("status", "children", allow_duplicate=True),
+        Input("browse-btn", "n_clicks"), State("folder", "value"),
+        prevent_initial_call=True,
+    )
+    @safe(lambda msg: (no_update, error_box("Could not open the file explorer: " + msg)))
+    def browse(_, current):
+        # The dialog opens on this computer (the server is local), in front of the browser.
+        path = ask_open_file(normalize_path(current) if current else None)
+        if not path:
+            raise PreventUpdate  # cancelled
+        return path, no_update
 
     @app.callback(
         Output("current-file", "data"), Output("status", "children", allow_duplicate=True),
@@ -444,7 +472,8 @@ def _timing_analysis(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("path", nargs="?", default=os.getcwd(), help="folder to scan or file to open")
+    parser.add_argument("path", nargs="?", default=None,
+                        help="optional folder to scan or file to open (otherwise use the Browse button)")
     parser.add_argument("--port", type=int, default=8050)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--debug", action="store_true", help="Dash debug mode (auto-reload on code change)")

@@ -25,19 +25,27 @@ pip install -r requirements.txt
 ```bash
 conda activate ShowSimulations
 cd ShowSimulations
-python app.py /path/to/experiments
+python app.py
 ```
 
-Open http://localhost:8050 in a browser (under WSL, the Windows browser works: WSL forwards localhost).
-The argument is a folder to scan (recursively) for `.seq` / `.pkl` files, or a file to open
-directly. Windows paths (`C:\Users\...`) are accepted too. Files are read from disk, with no
-browser upload, so big files work. Options: `--port 8051`, `--debug` (auto-reload on code change).
+Open http://localhost:8050 in a browser (under WSL, the Windows browser works: WSL forwards localhost)
+and click **📂 Browse…**: the system file explorer opens (Windows Explorer under WSL or Windows,
+a tkinter dialog elsewhere) and starts in the last folder used. The chosen file is loaded and the
+other `.seq` / `.pkl` files of its folder are listed in the dropdown.
+
+Files are read from disk, with no browser upload, so big files work. You can also paste a
+file or folder path in the text box (Linux or Windows path), or give it on the command line:
+`python app.py FOLDER_OR_FILE`. Options: `--port 8051`, `--debug` (auto-reload on code change).
+
+The explorer is opened by the server, so it appears on the computer running `app.py`
+(the app is meant to be run locally).
 
 Errors are shown in red in the page and the full traceback is printed in the terminal.
 
 ### Step by step tab
 
-Shows how the trajectory is built, one ADC sample at a time, in 2D (kx-ky, kx-kz, ky-kz) or 3D.
+Shows how the trajectory is built, one ADC sample at a time, in 3D (default) or in a 2D plane
+(kx-ky, kx-kz, ky-kz).
 
 * **Play / Pause**, **◀ / ▶|** one frame back / forward (also while paused), **⏮** back to start.
 * **Speed** = points added per frame, **Frame interval** = time between frames.
@@ -73,6 +81,7 @@ python plot_traj.py file.seq --kt               # kx, ky, kz vs time
 
 * `app.py`: Dash app (layout + callbacks).
 * `plot_traj.py`: command-line HTML export.
+* `showsim/filedialog.py`: native "open file" dialog (Windows Explorer from WSL / Windows, tkinter otherwise).
 * `showsim/loaders.py`: `.seq` / `.pkl` reading into a numpy `Trajectory`, in-memory cache.
 * `showsim/figures.py`: trajectory / waveform figures.
 * `showsim/stream.py`: readout-by-readout k-space (`.seq` block by block, `.pkl` from memory).
