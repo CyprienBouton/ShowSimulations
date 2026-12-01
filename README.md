@@ -1,18 +1,18 @@
 # ShowSimulations
 
-Streamlit app to inspect the **timing of MRzero (simulated) sequences**, in
-particular cardiac-triggered, segmented inversion-recovery (LGE) sequences
-played with irregular heart rhythms: when each k-space line is acquired, which
-recovery duration (time between consecutive inversions, i.e. RR interval) it
-sees, and the resulting longitudinal magnetization.
+Dash app to inspect MR sequences:
 
-It is the simulation counterpart of [ShowTwix](https://github.com/CyprienBouton/ShowTwix),
-which shows the same information for Siemens Twix raw data acquired on the scanner.
-It does not read raw signals or reconstruct images: only the sequence is needed.
+* **k-space trajectory** of Pulseq `.seq` files (read with `pypulseq`) and pickled
+  MRzero sequences `.pkl`: 2D projections, 3D, k(t), gradient/RF waveforms (`.seq` only).
+* **LGE timing** of cardiac-triggered segmented IR sequences: acquisition time and
+  recovery duration per k-space line, RD histogram, longitudinal magnetization model
+  (needs MRzero; a `.seq` is imported with `MRzeroCore.Sequence.import_file`).
+
+Companion of [ShowTwix](https://github.com/CyprienBouton/ShowTwix) (same information for Siemens raw data).
 
 ## Installation
 
-```
+```bash
 git clone https://github.com/CyprienBouton/ShowSimulations.git
 cd ShowSimulations
 conda create -n ShowSimulations python=3.10
@@ -20,45 +20,62 @@ conda activate ShowSimulations
 pip install -r requirements.txt
 ```
 
-Main dependencies: `streamlit`, `mrzerocore` (pulls `torch`), `pandas`, `plotly`, `scipy`.
-
 ## Usage
 
+```bash
+conda activate ShowSimulations
+cd ShowSimulations
+python app.py /path/to/experiments
 ```
-streamlit run app.py
+
+Open http://localhost:8050 in a browser (under WSL, the Windows browser works: WSL forwards localhost).
+The argument is a folder to scan (recursively) for `.seq` / `.pkl` files, or a file to open
+directly. Windows paths (`C:\Users\...`) are accepted too. Files are read from disk, with no
+browser upload, so big files work. Options: `--port 8051`, `--debug` (auto-reload on code change).
+
+Errors are shown in red in the page and the full traceback is printed in the terminal.
+
+### Step by step tab
+
+Shows how the trajectory is built, one ADC sample at a time, in 2D (kx-ky, kx-kz, ky-kz) or 3D.
+
+* **Play / Pause**, **◀ / ▶|** one frame back / forward (also while paused), **⏮** back to start.
+* **Speed** = points added per frame, **Frame interval** = time between frames.
+* **Readouts**: all, first readout of each shot (shots are split where the time between
+  readouts jumps), or first readout only. **Only the first sample of each readout**: one point
+  per readout (e.g. to see the spoke order of a radial / phyllotaxis trajectory).
+* Red = recent points (current readout, or current shot in "first sample" mode), black ✕ = current point.
+* Light: a `.seq` is not converted as a whole. Only a cheap index is built when the file is
+  loaded and the k-space of the displayed readouts is integrated block by block
+  (`showsim/stream.py`, starting at the last excitation, as `pypulseq.calculate_kspace`).
+  Only the new points are sent to the browser each frame; "Points kept on screen" caps the history.
+* The animation position is kept by the server (single-user local app).
+
+### Static export (no server)
+
+```bash
+python plot_traj.py file.seq                    # kx-ky, coloured by time -> file_kspace_kx-ky.html
+python plot_traj.py file.seq --plane ky-kz --color readout --readouts 0 100
+python plot_traj.py file.pkl --3d
+python plot_traj.py file.seq --kt               # kx, ky, kz vs time
 ```
 
-The app opens at http://localhost:8501. Uploads are limited to 1000 MB
-(`.streamlit/config.toml`).
+## Notes
 
-## Expected input
-
-The **played sequence** of a simulation, i.e. the sequence with the actual
-(irregular) trigger delays inserted, as produced by `run_simulation_cluster`
-(`mrsim`):
-
-* `.pkl`: pickled `MRzeroCore.Sequence`, or
-* `.seq`: Pulseq file (imported with `MRzeroCore.Sequence.import_file`).
-
-Inversion pulses are detected as the repetitions with a flip angle close to
-180 degrees; k-space positions come from `seq.get_kspace()`.
-
-## Pages
-
-| Page | Content |
-| --- | --- |
-| **Choose raw data** | Upload the `.pkl` / `.seq` sequence. Builds the per-line table (line, partition, acquisition time, recovery duration). Must be done first. |
-| **Acquisition Timeline** | k-space map (line x partition) coloured by acquisition time. |
-| **Recovery Durations** | k-space map coloured by the recovery duration of each line (ms), adjustable colour range. |
-| **Recovery Durations Stats** | Histogram of the recovery durations. |
-| **Longitudinal Magnetizations** | Mz(t) for user-defined T1 species (e.g. myocardium, scar, blood) using the TI, flip angle, triggers and readout times of the sequence; options: SPPRESS, centric/linear reordering, correction pulse (custom `t_a` / `alpha_b`, or one optimized pulse). |
+* k-space is in 1/m. Readouts are split where the ADC sampling has a gap (`.seq`) or per
+  repetition (`.pkl`).
+* Large files are thinned to "Max points plotted" (uniform stride) for display; narrow the
+  readout range to see every sample.
+* The 2D / k(t) view frames the ADC samples; double-click the plot to also see the spoilers
+  of the gradient trajectory.
 
 ## Code layout
 
-* `app.py`: page selector.
-* `streamlit_pages/`: one module per page.
-* `utils/RecoMRzero.py`: Cartesian gridding of the sequence k-space and per-line timings
-  (trimmed copy of `MRzeroReconstructCoreLib.RecoMRzero`).
-* `utils/correct_mrzero_seq.py`: `get_IR`, `get_TI_from_seq` (old copy of
-  `run_simulation_cluster/src/correct_mrzero_seq.py`).
-* `utils/optimized_pulse.py`: Mz model and correction-pulse optimisation (same file as in ShowTwix).
+* `app.py`: Dash app (layout + callbacks).
+* `plot_traj.py`: command-line HTML export.
+* `showsim/loaders.py`: `.seq` / `.pkl` reading into a numpy `Trajectory`, in-memory cache.
+* `showsim/figures.py`: trajectory / waveform figures.
+* `showsim/stream.py`: readout-by-readout k-space (`.seq` block by block, `.pkl` from memory).
+* `showsim/animation.py`: point selection and figures of the step-by-step tab.
+* `showsim/timing.py`: LGE timing figures (uses `utils/`).
+* `utils/RecoMRzero.py`, `utils/correct_mrzero_seq.py`, `utils/optimized_pulse.py`: timing and Mz model.
